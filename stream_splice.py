@@ -41,3 +41,25 @@ def _wire_lines(chunks: Iterable[bytes]) -> Iterator[str]:
         pending.extend(chunk[start:])
     if pending:
         yield _decode_line(pending, number)
+
+
+def events(lines: Iterable[str]) -> Iterator[tuple[int, str]]:
+    """Keep the first data line number so errors point back to the capture."""
+    parts = []
+    start = 0
+    for number, line in enumerate(lines, 1):
+        line = line.rstrip("\r\n")
+        if number == 1:
+            line = line.removeprefix("\ufeff")
+        if not line:
+            if parts:
+                yield start, "\n".join(parts)
+                parts.clear()
+            continue
+        key, _, value = line.partition(":")
+        if key == "data":
+            if not parts:
+                start = number
+            parts.append(value.removeprefix(" "))
+    if parts:  # Some saved traces omit the last blank line.
+        yield start, "\n".join(parts)
