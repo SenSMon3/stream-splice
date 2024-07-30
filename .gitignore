@@ -1,0 +1,8 @@
+__pycache__/
+.ruff_cache/
+.pytest_cache/
+.venv/
+*.py[cod]
+*.sse
+!examples/trains.sse
+*.local.html
