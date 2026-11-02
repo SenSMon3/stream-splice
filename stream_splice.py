@@ -136,3 +136,78 @@ class Call:
             raise ValueError(f"{where}: expected a string argument fragment")
         self.pieces.append(part)
         return len(part)
+
+
+def replay(
+    lines: Iterable[str],
+    trace: TextIO | None = None,
+    *,
+    on_fragment: FragmentHandler | None = None,
+) -> list[dict]:
+    """Validate the entire capture before returning any reconstructed calls."""
+    calls: dict[tuple[int, int], Call] = {}
+    pending, finished = set(), set()
+    done = False
+    for number, data in events(lines):
+        line = f"line {number}"
+        if done:
+            raise ValueError(f"{line}: unexpected data after [DONE]")
+        if data.strip() == "[DONE]":
+            done = True
+            continue
+        chunk = parse_object(data, line)
+        if "error" in chunk:
+            raise ValueError(f"{line}: upstream API error")
+        choices = chunk.get("choices")
+        if not isinstance(choices, list):
+            raise ValueError(f"{line}: missing choices array")
+        for choice in choices:  # A final usage-only chunk has choices=[].
+            i = index_of(choice, f"{line} choice")
+            prefix = f"{line} choice[{i}]"
+            if i in finished:
+                raise ValueError(f"{prefix}: data after finish_reason")
+            pending.add(i)
+            delta = choice.get("delta")
+            if delta is None:
+                delta = {}
+            if not isinstance(delta, dict) or delta.get("function_call") is not None:
+                raise ValueError(f"{prefix}: expected a Chat Completions tool_calls delta")
+            tools = delta.get("tool_calls")
+            if tools is None:
+                tools = []
+            if not isinstance(tools, list):
+                raise ValueError(f"{prefix}: expected a tool_calls array")
+            for tool in tools:
+                j = index_of(tool, f"{prefix} tool")
+                where = f"{prefix} tool[{j}]"
+                call = calls.setdefault((i, j), Call())
+                count = call.add(tool, where)
+                if on_fragment is not None:
+                    on_fragment(number, i, j, call.pieces[-1] if count else "")
+                if trace is not None:
+                    print(f"{where} +{count} chars", file=trace)
+            reason = choice.get("finish_reason")
+            if reason is not None:
+                if reason not in ("tool_calls", "stop"):
+                    raise ValueError(
+                        f"{prefix}: incomplete or unsupported finish_reason {reason!r}"
+                    )
+                if reason == "tool_calls" and not any(key[0] == i for key in calls):
+                    raise ValueError(f"{prefix}: finish_reason=tool_calls but no calls captured")
+                pending.remove(i)
+                finished.add(i)
+    if not done:
+        raise ValueError("truncated stream: missing [DONE]")
+    if pending:
+        raise ValueError(f"truncated stream: choices {sorted(pending)} missing finish_reason")
+    if not finished:
+        raise ValueError("empty stream: no choices")
+
+    output = []
+    for (i, j), call in sorted(calls.items()):
+        where = f"choice[{i}] tool[{j}]"
+        if not call.call_id or not call.name:
+            raise ValueError(f"{where}: missing id or function name")
+        args = parse_object("".join(call.pieces), f"{where} arguments")
+        output.append(dict(choice=i, index=j, id=call.call_id, name=call.name, arguments=args))
+    return output
