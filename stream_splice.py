@@ -63,3 +63,46 @@ def events(lines: Iterable[str]) -> Iterator[tuple[int, str]]:
             parts.append(value.removeprefix(" "))
     if parts:  # Some saved traces omit the last blank line.
         yield start, "\n".join(parts)
+
+
+def reject_constant(value: str):
+    raise ValueError(f"invalid JSON constant {value}")
+
+
+def finite_float(token: str) -> float:
+    number = float(token)
+    if not math.isfinite(number):
+        raise ValueError("number outside finite float range")
+    return number
+
+
+def unique_object(pairs: list[tuple[str, object]]) -> dict:
+    # json.loads otherwise keeps only the last value, even for tool arguments.
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError("duplicate object key")
+        obj[key] = value
+    return obj
+
+
+def parse_object(raw: str, where: str) -> dict:
+    try:
+        result = json.loads(
+            raw,
+            parse_constant=reject_constant,
+            parse_float=finite_float,
+            object_pairs_hook=unique_object,
+        )
+    except (ValueError, RecursionError) as exc:
+        raise ValueError(f"{where}: invalid JSON ({exc})") from exc
+    if not isinstance(result, dict):
+        raise ValueError(f"{where}: expected a JSON object")
+    return result
+
+
+def index_of(item: dict, where: str) -> int:
+    index = item.get("index") if isinstance(item, dict) else None
+    if type(index) is not int or index < 0:
+        raise ValueError(f"{where}: expected a nonnegative integer index")
+    return index
