@@ -106,3 +106,33 @@ def index_of(item: dict, where: str) -> int:
     if type(index) is not int or index < 0:
         raise ValueError(f"{where}: expected a nonnegative integer index")
     return index
+
+
+@dataclass
+class Call:
+    call_id: str = ""
+    name: str = ""
+    pieces: list[str] = field(default_factory=list)
+
+    def add(self, delta: dict, where: str) -> int:
+        if delta.get("type") not in (None, "function"):
+            raise ValueError(f"{where}: only function tools are supported")
+        fn = delta.get("function")
+        if fn is None:
+            fn = {}
+        if not isinstance(fn, dict):
+            raise ValueError(f"{where}: expected a function object")
+        for key, value in (("call_id", delta.get("id")), ("name", fn.get("name"))):
+            if value is None:
+                continue
+            current = getattr(self, key)
+            if not isinstance(value, str) or not value or (current and current != value):
+                raise ValueError(f"{where}: invalid or conflicting {key}")
+            setattr(self, key, value)
+        part = fn.get("arguments")
+        if part is None:
+            return 0
+        if not isinstance(part, str):
+            raise ValueError(f"{where}: expected a string argument fragment")
+        self.pieces.append(part)
+        return len(part)
