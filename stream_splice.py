@@ -211,3 +211,35 @@ def replay(
         args = parse_object("".join(call.pieces), f"{where} arguments")
         output.append(dict(choice=i, index=j, id=call.call_id, name=call.name, arguments=args))
     return output
+
+
+def replay_bytes(
+    chunks: Iterable[bytes],
+    trace: TextIO | None = None,
+    *,
+    on_fragment: FragmentHandler | None = None,
+) -> list[dict]:
+    """Accept arbitrary byte chunks. As with replay(), callbacks are provisional."""
+    return replay(_wire_lines(chunks), trace, on_fragment=on_fragment)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("file", nargs="?", default="-", help="UTF-8 .sse file, or - for stdin")
+    parser.add_argument("--trace", action="store_true", help="print fragment sizes to stderr")
+    args = parser.parse_args()
+    trace = sys.stderr if args.trace else None
+    try:
+        source = nullcontext(sys.stdin.buffer) if args.file == "-" else open(args.file, "rb")
+        with source as stream:
+            result = replay_bytes(iter(lambda: stream.read1(64 * 1024), b""), trace)
+        encoded = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False)
+        sys.stdout.buffer.write((encoded + "\n").encode("utf-8", "backslashreplace"))
+    except (OSError, ValueError, RecursionError) as exc:
+        print(f"stream-splice: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
