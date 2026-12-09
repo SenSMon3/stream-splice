@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>stream-splice · 工具调用回放</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#222a28;--muted:#626b66;--edge:#dcded8;--paper:#f8f8f4;
+  --mono:ui-monospace,"Cascadia Mono",Consolas,monospace}
+body{margin:0 auto;max-width:1216px;padding:0 44px 28px;background:var(--paper);color:var(--ink);
+  font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+.green{--tone:#166347;--wash:#e2f0e7;--mid:#afd7c1}
+.amber{--tone:#925211;--wash:#fcf0d8;--mid:#efd098}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding:19px 0;border-bottom:1px solid var(--edge)}
+header strong{display:flex;align-items:center;gap:10px;font:700 18px var(--mono);letter-spacing:-.5px}
+small,footer{font-size:13px;color:var(--muted)}
+main{padding-top:28px}
+h1{font-size:clamp(26px,3.2vw,36px);font-weight:650;line-height:1.3;margin:0;letter-spacing:-.6px}
+p{margin:8px 0 0;color:var(--muted)}
+button{font:inherit;cursor:pointer;border:1px solid var(--edge);background:#fff;color:inherit}
+button:disabled{opacity:.46;cursor:default}
+button:focus-visible{outline:3px solid #34795c;outline-offset:2px}
+.controls{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.controls button{display:flex;align-items:center;gap:8px;border-radius:8px;padding:10px 14px;font-size:14px;font-weight:550}
+.controls button:hover:not(:disabled){border-color:var(--ink)}
+#next{color:white;background:var(--ink);border-color:var(--ink)}
+#next:hover:not(:disabled){background:#364c42}
+#position{font:15px var(--mono);margin-right:6px;font-variant-numeric:tabular-nums}
+#steps{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(220px,1fr);gap:12px;
+  overflow-x:auto;margin:20px -3px 0;padding:5px 3px 10px;scrollbar-width:thin}
+.step{padding:14px 15px;border-radius:10px;text-align:left;color:var(--tone);min-width:0}
+.step .row{gap:6px;font:13px var(--mono)}
+.step .line{color:var(--muted)}
+.step code{display:block;margin-top:11px;font:15px/1.5 var(--mono);overflow:hidden;white-space:pre;text-overflow:ellipsis;color:var(--ink)}
+.step strong{display:inline-block;border-radius:4px;padding:4px 6px;background:var(--wash);color:var(--tone)}
+.step.done{border-color:var(--mid)}
+.step:hover,.step[aria-current=step]{border-color:var(--tone)}
+.step[aria-current=step]{box-shadow:inset 0 0 0 1px var(--tone);background:var(--wash)}
+.step[aria-current=step] strong{color:white;background:var(--tone)}
+.step.future{border-style:dashed;background:transparent}
+.step.future code{color:var(--muted)}
+#detail{font-size:14px;margin:3px 0 20px;overflow-wrap:anywhere}
+#detail b{color:var(--tone);font:600 14px var(--mono)}
+#lanes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:18px}
+article{border:1px solid var(--edge);border-radius:14px;overflow:hidden;background:white;min-width:0}
+.head{padding:17px 22px;border-bottom:1px solid var(--edge);border-top:3px solid var(--tone)}
+.head strong{font:600 17px/1.5 var(--mono);color:var(--tone);overflow-wrap:anywhere}
+.head small{font:13px/1.6 var(--mono);display:block;overflow-wrap:anywhere}
+.state{background:var(--wash);color:var(--tone);border-radius:6px;padding:4px 9px;flex:none;font-size:13px}
+.body{padding:18px 22px 0}
+.count{font:13px var(--mono);color:var(--tone)}
+.meter{height:4px;margin:10px 0 14px;background:#edeFEa;border-radius:4px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--tone)}
+pre{font:15px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:0;max-height:260px;overflow:auto}
+mark{background:var(--wash);color:var(--tone);font-weight:600;border-radius:3px}
+.body pre{padding:5px 0 17px;min-height:47px}
+.result{padding:14px 22px 18px;background:#fbfbf8;border-top:1px solid #e7e9e3}
+.result pre{color:var(--tone);min-height:96px;margin-top:6px}
+.origin-lines{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.origin-lines:empty{display:none}
+.origin-lines button{background:white;color:var(--tone);border:1px solid currentColor;border-radius:5px;font:12px Consolas,monospace;cursor:pointer;padding:3px 6px}
+.origin-lines button:hover,.origin-lines button:focus-visible{background:var(--tone);color:white}
+.result .waiting{display:flex;align-items:center;font:14px system-ui;color:var(--muted)}
+footer{margin-top:21px;flex-wrap:wrap}
+kbd{font:13px var(--mono);border:1px solid var(--edge);border-radius:4px;padding:1px 5px;background:white}
+@media(max-width:940px){
+  body{padding:0 22px 24px}.intro{align-items:flex-start;flex-direction:column}
+  #lanes{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .controls{width:100%;margin-top:5px}#position{margin-right:auto}
+}
+@media(max-width:680px){
+  body{padding:0 15px 20px}header{padding:15px 0}header strong{font-size:15px;gap:6px}
+  main{padding-top:20px}p{font-size:14px}.controls button{padding:9px 11px}
+  #steps{margin-top:12px;gap:8px;grid-auto-columns:minmax(178px,1fr)}
+  .step{padding:11px}.step code{font-size:13px}.step .row{font-size:12px}
+  #lanes{grid-template-columns:minmax(0,1fr);gap:12px}#detail{margin-bottom:12px;font-size:13px}
+  .head,.body,.result{padding:12px 14px}.body{padding-bottom:0}.head strong{font-size:16px}
+  .result pre{min-height:0}.result .waiting{min-height:32px}.body pre{min-height:36px;padding:0 0 11px}
+  .meter{margin:7px 0 10px}pre{font-size:14px}footer .keys{display:none}
+}
+</style>
+<header class="row">
+  <strong>
+    <svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke-width="3.4" stroke-linecap="round" aria-hidden="true">
+      <path d="M3 8h6c8 0 7 16 15 16h5" stroke="#196347"/>
+      <path d="M3 24h6c8 0 7-16 15-16h5" stroke="#f8f8f4" stroke-width="8"/>
+      <path d="M3 24h6c8 0 7-16 15-16h5" stroke="#b36e1b"/>
+    </svg>
+    stream-splice
+  </strong>
+  <small id="source"></small>
+</header>
+<main>
+  <div class="row intro">
+    <div><h1>工具调用分片回放</h1><p id="explain"></p></div>
+    <div class="controls">
+      <span id="position"></span>
+      <button id="prev"><svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M7 1L1 7l6 6" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>上一步</button>
+      <button id="next">下一步<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 1l6 6-6 6" stroke="currentColor" stroke-width="1.6" fill="none"/></svg></button>
+    </div>
+  </div>
+  <nav id="steps" aria-label="按到达顺序查看参数分片"></nav>
+  <div id="detail" aria-live="polite"></div>
+  <section id="lanes" aria-label="重组后的工具参数"></section>
+</main>
+<footer class="row">
+  <span>仅回放已保存的分片，不联网，不执行工具。</span>
+  <span class="keys"><kbd>←</kbd> <kbd>→</kbd> 切换分片　<kbd>Home</kbd> <kbd>End</kbd> 跳到首尾</span>
+</footer>
+<template id="step">
+  <button class="step"><span class="row"><strong></strong><span class="line"></span></span><code></code></button>
+</template>
+<template id="lane">
+  <article>
+    <div class="head row"><div><strong></strong><small></small></div><span class="state"></span></div>
+    <div class="body">
+      <div class="row"><small>已拼接的参数</small><span class="count"></span></div>
+      <div class="meter"><i></i></div>
+      <pre></pre>
+    </div>
+    <div class="result"><small>最终 JSON</small><pre></pre><div class="origin-lines"></div></div>
+  </article>
+</template>
+<script type="application/json" id="capture">{"example":true,"calls":[{"choice":0,"index":0,"id":"call_a","name":"trains","arguments":"{\n  \"from\": \"\u676d\u5dde\",\n  \"to\": \"\u4e0a\u6d77\"\n}","key":"0/0"},{"choice":0,"index":1,"id":"call_b","name":"trains","arguments":"{\n  \"from\": \"\u82cf\u5dde\",\n  \"to\": \"\u5357\u4eac\"\n}","key":"0/1"}],"parts":[{"line":3,"key":"0/0","part":"{\"from\":\"\u676d","size":10},{"line":3,"key":"0/1","part":"{\"from\":\"\u82cf","size":10},{"line":5,"key":"0/1","part":"\u5dde\",\"to\":\"\u5357\u4eac\"}","size":13},{"line":7,"key":"0/0","part":"\u5dde\",\"to\":\"\u4e0a\u6d77\"}","size":13}]}</script>
+<script>
+const $ = id => document.getElementById(id);
+const {example, calls, parts} = JSON.parse($('capture').textContent);
+$('source').textContent = example ? 'trains.sse · 合成样例' : '本地 SSE 记录';
+$('explain').textContent = example
+  ? '同一次回复里查两趟车。先收到「杭」，先拼完的却是苏州到南京。'
+  : '按分片到达的顺序回放。高亮部分是这一步追加的参数。';
+const lanes = new Map();
+calls.forEach((call, n) => {
+  const node = $('lane').content.firstElementChild.cloneNode(true);
+  const color = n % 2 ? 'amber' : 'green';
+  node.classList.add(color);
+  node.querySelector('strong').textContent = call.id + ' · ' + call.name + '()';
+  node.querySelector('small').textContent = 'choice[' + call.choice + '] / tool[' + call.index + ']';
+  lanes.set(call.key, {node, color, call, steps: [], total: 0});
+  $('lanes').append(node);
+});
+const pad = n => String(n).padStart(2, '0');
+const steps = parts.map((p, i) => {
+  const lane = lanes.get(p.key);
+  lane.steps.push(i);
+  lane.total += p.size;
+  const node = $('step').content.firstElementChild.cloneNode(true);
+  node.classList.add(lane.color);
+  node.querySelector('strong').textContent = pad(i + 1);
+  node.querySelector('.line').textContent = 'L' + p.line + '  ·  tool[' + lane.call.index + ']';
+  node.querySelector('code').textContent = p.part || '∅';
+  node.title = lane.call.id + ' · choice[' + lane.call.choice + ']';
+  node.onclick = () => show(i);
+  $('steps').append(node);
+  return node;
+});
+let current = 0;
+function show(i, remember = true) {
+  if (i < 0 || i >= parts.length) return;
+  current = i;
+  if (remember) {
+    try {
+      history.replaceState(null, '', '#step-' + (i + 1));
+    } catch (e) {
+      // Replaying still works in embedded or rate-limited browser tabs.
+      if (e.name !== 'SecurityError') throw e;
+    }
+  }
+  $('position').textContent = pad(i + 1) + ' / ' + pad(parts.length);
+  $('prev').disabled = i === 0;
+  $('next').disabled = i === parts.length - 1;
+  steps.forEach((node, k) => {
+    node.classList.toggle('future', k > i);
+    node.classList.toggle('done', k < i);
+    node.setAttribute('aria-current', k === i ? 'step' : 'false');
+  });
+  const track = $('steps');
+  const box = track.getBoundingClientRect(), active = steps[i].getBoundingClientRect();
+  if (active.left < box.left || active.right > box.right) {
+    track.scrollLeft += active.left - box.left - (box.width - active.width) / 2;
+  }
+  const part = parts[i], lane = lanes.get(part.key), label = document.createElement('b');
+  label.className = lane.color;
+  label.textContent = lane.call.id;
+  $('detail').replaceChildren('第 ' + part.line + ' 行，', label, ' 追加 ' + part.size + ' 个字符。');
+  for (const {node, steps, total, call} of lanes.values()) {
+    const seen = steps.filter(k => k <= i);
+    const complete = seen.length === steps.length;
+    const count = seen.reduce((sum, k) => sum + parts[k].size, 0);
+    node.querySelector('.state').textContent = complete ? '已收齐' : seen.length ? '拼接中' : '等待中';
+    node.querySelector('.count').textContent = count + ' / ' + total + ' chars';
+    node.querySelector('.meter i').style.width = (total ? 100 * count / total : 0) + '%';
+    const buffer = node.querySelector('.body pre');
+    buffer.textContent = seen.filter(k => k < i).map(k => parts[k].part).join('');
+    if (call.key === part.key) {
+      const mark = document.createElement('mark');
+      mark.textContent = part.part;
+      buffer.append(mark);
+    }
+    buffer.scrollTop = buffer.scrollHeight;
+    const result = node.querySelector('.result pre');
+    result.classList.toggle('waiting', !complete);
+    result.textContent = complete ? call.arguments : '还差 ' + (steps.length - seen.length) + ' 段';
+    const refs = node.querySelector('.origin-lines');
+    refs.replaceChildren();
+    if (seen.length) refs.append('原文');
+    const used = new Set();
+    for (const k of seen) {
+      const line = parts[k].line;
+      if (used.has(line)) continue;
+      used.add(line);
+      const link = document.createElement('button');
+      link.textContent = 'L' + line;
+      link.title = '回到这次调用在第 ' + line + ' 行收到的分片';
+      link.onclick = () => {show(k); document.querySelector('#steps [aria-current="step"]').focus({preventScroll:true});};
+      refs.append(link);
+    }
+  }
+}
+$('prev').onclick = () => show(current - 1);
+$('next').onclick = () => show(current + 1);
+document.addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const jump = {ArrowLeft: current - 1, ArrowRight: current + 1, Home: 0, End: parts.length - 1};
+  if (Object.hasOwn(jump, e.key)) {
+    e.preventDefault();
+    show(jump[e.key]);
+  }
+});
+function readStep() {
+  const match = /^#step-([1-9]\d*)$/.exec(location.hash);
+  const fallback = example ? Math.max(0, parts.length - 2) : 0;
+  const step = match && Number(match[1]);
+  show(step && step <= parts.length ? step - 1 : fallback, false);
+}
+window.addEventListener('hashchange', readStep);
+readStep();
+</script>
+</html>
