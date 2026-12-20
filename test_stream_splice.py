@@ -115,3 +115,63 @@ class ReplayTest(unittest.TestCase):
         for stream, message in cases:
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 replay(io.StringIO(stream))
+
+    def test_cli_stdin_and_failure_without_partial_output(self):
+        for text in [SAMPLE, SAMPLE.replace(DONE, "")]:
+            result = subprocess.run(
+                [sys.executable, str(ROOT / "stream_splice.py"), "-"],
+                input=text.encode("utf-8"),
+                capture_output=True,
+                check=False,
+            )
+            if text == SAMPLE:
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)[0]["arguments"]["to"], "上海")
+            else:
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(b"missing [DONE]", result.stderr)
+
+
+class BrowserReplayTest(unittest.TestCase):
+    @staticmethod
+    def payload(html):
+        data = html.split('<script type="application/json" id="capture">', 1)[1]
+        return json.loads(data.split("</script>", 1)[0])
+
+    def test_bundled_page_matches_the_capture(self):
+        page = render(SAMPLE)
+        self.assertEqual(page, (ROOT / "examples/replay.html").read_text(encoding="utf-8"))
+        model = self.payload(page)
+        self.assertTrue(model["example"])
+        self.assertEqual([p["key"] for p in model["parts"]], ["0/0", "0/1", "0/1", "0/0"])
+        self.assertEqual([p["line"] for p in model["parts"]], [3, 3, 5, 7])
+        for call in model["calls"]:
+            parts = [p["part"] for p in model["parts"] if p["key"] == call["key"]]
+            self.assertEqual(json.loads("".join(parts)), json.loads(call["arguments"]))
+
+    def test_escaped_capture_round_trip(self):
+        hostile = "</ScRiPt><script>throw 7</script><img src=x>&\u2028"
+        value = {"text": hostile, "n": 2**60 + 1}
+        call = initial(json.dumps(value), call_id=hostile)
+        call["function"]["name"] = hostile
+        page = render(frame(tool=call) + FINISH + DONE)
+        self.assertNotIn("</script><img", page.lower())
+        self.assertNotIn("innerHTML", page)
+        self.assertIn("default-src 'none'", page)
+        self.assertEqual(page.lower().count("</script>"), 2)
+        model = self.payload(page)
+        self.assertFalse(model["example"])
+        self.assertEqual(model["calls"][0]["id"], hostile)
+        self.assertEqual(model["calls"][0]["name"], hostile)
+        self.assertEqual(json.loads(model["calls"][0]["arguments"]), value)
+
+    def test_no_replay_for_partial_stream_or_text_only(self):
+        with self.assertRaisesRegex(ValueError, "missing"):
+            render(SAMPLE.replace(DONE, ""))
+        with self.assertRaisesRegex(ValueError, "no function calls"):
+            render(frame(reason="stop") + DONE)
+
+
+if __name__ == "__main__":
+    unittest.main()
