@@ -1,0 +1,9 @@
+{"run":"batch-7","agent":"writer","call":"save","tool":"write_draft","attempt":1,"ms":0,"event":"start","event_id":"open-a"}
+{"run":"batch-7","agent":"reader","call":"tags","tool":"lookup","attempt":1,"ms":100,"event":"start"}
+{"run":"batch-7","agent":"writer","call":"save","tool":"write_draft","attempt":1,"ms":300,"event":"timeout"}
+{"run":"batch-7","agent":"writer","call":"save","tool":"write_draft","attempt":2,"ms":320,"event":"start"}
+{"run":"batch-7","agent":"reader","call":"tags","tool":"lookup","attempt":1,"ms":480,"event":"ok"}
+{"run":"batch-7","agent":"writer","call":"save","tool":"write_draft","attempt":2,"ms":570,"event":"ok","event_id":"saved-b"}
+{"run":"batch-7","agent":"writer","call":"save","tool":"write_draft","attempt":2,"ms":570,"event":"ok","event_id":"saved-b"}
+{"run":"batch-7","agent":"writer","call":"save","tool":"write_draft","attempt":1,"ms":690,"event":"ok","event_id":"saved-a"}
+{"run":"batch-7","agent":"writer","call":"publish","tool":"queue_draft","attempt":1,"ms":800,"event":"start"}
