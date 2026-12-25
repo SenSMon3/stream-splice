@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tool Audit"
+  short_description: "Trace retries, overlapping attempts and missing tool results"
+  default_prompt: "Use $audit-tool-runs to inspect my tool event log and find retries that may have run twice."
